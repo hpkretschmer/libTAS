@@ -51,6 +51,9 @@ namespace libtas {
 
 void __attribute__((constructor)) init(void)
 {
+    /* DEBUG (softlock): let gdb attach to the game despite ptrace_scope=1 */
+    prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+
     /* If LIBTAS_DELAY_INIT env variable is > 0, skip initialization and
      * decrease env variable value */
     char* delay_str;

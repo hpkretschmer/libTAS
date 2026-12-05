@@ -238,16 +238,41 @@
     /* Number of resource loads in progress */
     var pendingLoads = 0;
 
+    /* DEBUG (softlock): the loads in progress, by id: what and since which frame */
+    var pendingInfo = new Map();
+    var pendingId = 0;
+    function beginLoad(desc) {
+        pendingLoads++;
+        var id = ++pendingId;
+        pendingInfo.set(id, {desc: String(desc).substring(0, 200), frame: frames});
+        return id;
+    }
+    function endLoad(id) {
+        if (pendingInfo.delete(id))
+            pendingLoads--;
+    }
+    function dumpPending(heldTicks) {
+        var file = process.env.LIBTAS_WEB_DEBUG;
+        if (!file)
+            return;
+        var lines = ['frame ' + frames + ': held for ' + heldTicks + ' animation frames, ' + pendingLoads + ' loads:'];
+        pendingInfo.forEach(function(info, id) {
+            lines.push('  #' + id + ' since frame ' + info.frame + ': ' + info.desc);
+        });
+        try { fs.appendFileSync(file, lines.join('\n') + '\n'); } catch (e) {}
+    }
+
     /* Count a load of `target` until one of `endEvents` */
     var tracked = new WeakSet();
     function track(target, endEvents) {
         if (tracked.has(target))
             return;
         tracked.add(target);
-        pendingLoads++;
+        var id = beginLoad((target.constructor && target.constructor.name) + ' ' +
+            (target.__libtasUrl || target.currentSrc || target.src || ''));
         function end() {
             tracked.delete(target);
-            pendingLoads--;
+            endLoad(id);
             endEvents.forEach(function(type) {
                 target.removeEventListener(type, end);
             });
@@ -257,9 +282,9 @@
         });
     }
 
-    function trackPromise(promise) {
-        pendingLoads++;
-        var end = function() { pendingLoads--; };
+    function trackPromise(promise, desc) {
+        var id = beginLoad(desc || 'promise');
+        var end = function() { endLoad(id); };
         promise.then(end, end);
         return promise;
     }
@@ -275,6 +300,11 @@
         configurable: true, enumerable: true
     });
 
+    var xhrOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function(method, url) {
+        this.__libtasUrl = url;
+        return xhrOpen.apply(this, arguments);
+    };
     var xhrSend = XMLHttpRequest.prototype.send;
     XMLHttpRequest.prototype.send = function() {
         track(this, ['loadend']);
@@ -284,7 +314,7 @@
     if (window.fetch) {
         var fetchOrig = window.fetch;
         window.fetch = function() {
-            return trackPromise(fetchOrig.apply(this, arguments));
+            return trackPromise(fetchOrig.apply(this, arguments), 'fetch ' + arguments[0]);
         };
     }
 
@@ -307,6 +337,7 @@
                     return orig.apply(this, arguments);
                 var args = Array.prototype.slice.call(arguments);
                 var finished = false;
+                var loadId;
                 args[last] = function() {
                     if (finished)
                         return callback.apply(this, arguments);
@@ -314,16 +345,16 @@
                     try {
                         return callback.apply(this, arguments);
                     } finally {
-                        pendingLoads--;
+                        endLoad(loadId);
                     }
                 };
-                pendingLoads++;
+                loadId = beginLoad(name + ' ' + (typeof args[0] === 'string' ? args[0] : typeof args[0]));
                 try {
                     return orig.apply(this, args);
                 } catch (e) {
                     if (!finished) {
                         finished = true;
-                        pendingLoads--;
+                        endLoad(loadId);
                     }
                     throw e;
                 }
@@ -350,13 +381,13 @@
                 if (!stream || !stream.once)
                     return stream;
                 var ended = false;
+                var loadId = beginLoad('stream ' + name);
                 var end = function() {
                     if (!ended) {
                         ended = true;
-                        pendingLoads--;
+                        endLoad(loadId);
                     }
                 };
-                pendingLoads++;
                 ['finish', 'close', 'error'].forEach(function(type) {
                     stream.once(type, end);
                 });
@@ -389,12 +420,12 @@
     if (AudioContextClass) {
         var decode = AudioContextClass.prototype.decodeAudioData;
         AudioContextClass.prototype.decodeAudioData = function(data, success, error) {
-            pendingLoads++;
+            var loadId = beginLoad('decodeAudioData ' + (data && data.byteLength));
             var finished = false;
             function finish() {
                 if (!finished) {
                     finished = true;
-                    pendingLoads--;
+                    endLoad(loadId);
                 }
             }
             var promise = decode.call(this, data,
@@ -729,6 +760,8 @@
             /* About 10 s at 60 fps */
             if (++heldTicks === 600)
                 console.warn('libtas_web.js: frames held back for a long time, ' + pendingLoads + ' loads did not finish');
+            if (heldTicks === 60 || heldTicks % 600 === 0)
+                dumpPending(heldTicks);
             /* Wait for the loads with animation frames, not busy waiting */
             request(true);
             return;
