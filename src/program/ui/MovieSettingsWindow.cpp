@@ -33,6 +33,7 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QLineEdit>
+#include <limits>
 
 MovieSettingsWindow::MovieSettingsWindow(Context *c, MovieFile *m, QWidget *parent) : QDialog(parent), context(c), movie(m)
 {
@@ -81,7 +82,7 @@ MovieSettingsWindow::MovieSettingsWindow(Context *c, MovieFile *m, QWidget *pare
     autoRestart->addItem(tr("Yes"), 1);
 
     initialSec = new QSpinBox();
-    initialSec->setMaximum(1000000000);
+    initialSec->setMaximum(std::numeric_limits<int>::max());
 
     initialNSec = new QSpinBox();
     initialNSec->setMaximum(1000000000);
