@@ -217,4 +217,4 @@ noinst_HEADERS = \
     ui/WindowManager.h
 
 install-exec-hook:
-	if command -v setcap >/dev/null 2>&1; then setcap cap_checkpoint_restore+eip $(DESTDIR)$(bindir)/$(bin_PROGRAMS); fi
+	if command -v setcap >/dev/null 2>&1; then setcap cap_checkpoint_restore+eip $(DESTDIR)$(bindir)/$(bin_PROGRAMS) || echo "Warning: could not set CAP_CHECKPOINT_RESTORE on libTAS (requires root), some savestate optimizations will be disabled"; fi
