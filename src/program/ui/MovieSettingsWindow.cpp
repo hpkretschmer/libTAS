@@ -88,7 +88,7 @@ MovieSettingsWindow::MovieSettingsWindow(Context *c, MovieFile *m, QWidget *pare
     initialNSec->setMaximum(1000000000);
 
     initialMonotonicSec = new QSpinBox();
-    initialMonotonicSec->setMaximum(1000000000);
+    initialMonotonicSec->setMaximum(std::numeric_limits<int>::max());
 
     initialMonotonicNSec = new QSpinBox();
     initialMonotonicNSec->setMaximum(1000000000);
